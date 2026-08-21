@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attention Engines</title>
+<meta name="description" content="GQA, MLA, and the quiet physics deciding who can afford intelligence">
+<script>
+(function () {
+  var t = 'dark';
+  try {
+    if (window.matchMedia) {
+      if (window.matchMedia('(prefers-color-scheme: dark)').matches) { t = 'dark'; }
+      else if (window.matchMedia('(prefers-color-scheme: light)').matches) { t = 'light'; }
+      else { t = 'dark'; }
+    }
+  } catch (e) {}
+  document.documentElement.setAttribute('data-theme', t);
+})();
+</script>
+<style>
+:root {
+  --measure: 68ch;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Roboto Mono', Menlo, Consolas, monospace;
+  --serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', serif;
+}
+
+/* ---- Light theme (authored palette) ---- */
+:root[data-theme="light"] {
+  --base: #f6f1e7;       /* root canvas base -- matches canvas bottom */
+  --paper: #f6f1e7;      /* warm reading paper */
+  --paper-deep: #ece4d4; /* rail / recessed panel */
+  --ink: #221d16;        /* near-black ink */
+  --ink-soft: #4a4236;
+  --accent: #b5442e;     /* copper -- the story's "silent engine" */
+  --accent-deep: #8e3220;
+  --line: #d8cfbd;
+  --shadow: 0 14px 34px -20px rgba(34, 29, 22, 0.45);
+  --canvas:
+    radial-gradient(1100px 520px at 88% -8%, rgba(181,68,46,.07), transparent 62%),
+    linear-gradient(180deg, #faf6ec 0%, var(--paper) 100%);
+}
+
+/* ---- Dark theme (warm near-black canvas) ---- */
+:root[data-theme="dark"] {
+  --base: #16130f;       /* root canvas base -- matches canvas bottom */
+  --paper: #16130f;      /* warm near-black reading surface */
+  --paper-deep: #201c16; /* rail / recessed panel */
+  --ink: #ece6da;        /* warm parchment ink */
+  --ink-soft: #b8ae9d;
+  --accent: #d96a4a;     /* copper lightened for contrast on dark */
+  --accent-deep: #e08a70;
+  --line: #3a342a;
+  --shadow: 0 14px 34px -20px rgba(0, 0, 0, 0.65);
+  --canvas:
+    radial-gradient(1100px 520px at 88% -8%, rgba(217,106,74,.10), transparent 62%),
+    linear-gradient(180deg, #1d1813 0%, var(--paper) 100%);
+}
+
+* { box-sizing: border-box; }
+html {
+  background-color: var(--base);
+  -webkit-text-size-adjust: 100%;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+body {
+  margin: 0;
+  padding: 3rem 1.25rem 5rem;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.72;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- Title block ---- */
+.article-header {
+  max-width: var(--measure);
+  margin: 0 auto 1.1rem;
+}
+.article-header h1 {
+  font-family: var(--mono);
+  font-size: clamp(1.9rem, 4vw, 2.7rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  margin: 0 0 0.6rem;
+}
+.article-header p {
+  font-style: italic;
+  font-size: 1.15rem;
+  color: var(--ink-soft);
+  margin: 0;
+}
+
+/* ---- Navigation row ---- */
+nav.acts {
+  max-width: var(--measure);
+  margin: 0 auto 2rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 1.1rem;
+  border-top: 3px solid var(--accent);
+  border-bottom: 1px solid var(--line);
+  padding: 0.65rem 0;
+}
+nav.acts a,
+nav.acts button.theme-toggle,
+nav.acts button.endnotes-toggle {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  text-decoration: none;
+  padding-bottom: 0.15rem;
+  border-bottom: 2px solid transparent;
+  transition: color 0.18s ease, border-color 0.18s ease;
+}
+nav.acts a:hover,
+nav.acts button.theme-toggle:hover,
+nav.acts button.endnotes-toggle:hover { color: var(--accent-deep); border-bottom-color: var(--accent); }
+nav.acts .sep { color: var(--accent); font-family: var(--serif); }
+nav.acts button.theme-toggle,
+nav.acts button.endnotes-toggle {
+  border-top: none;
+  border-right: none;
+  border-left: none;
+  background: none;
+  cursor: pointer;
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+nav.acts button.theme-toggle { margin-left: auto; }
+
+/* ---- Two-column layout with side-rail endnotes ---- */
+.layout {
+  display: grid;
+  gap: 2.5rem;
+  max-width: 1100px;
+  margin: 0 auto;
+  align-items: start;
+}
+@media (min-width: 960px) {
+  .layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); }
+  /* Below mode: the whole page narrows to the reading measure and the
+     endnotes flow below the article in normal document order, so numbered
+     refs stay clickable and the browser scrolls to them natively. */
+  .layout.endnotes-below { max-width: var(--measure); grid-template-columns: minmax(0, 1fr); }
+  .layout.endnotes-below section.footnotes {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    margin-top: 1rem;
+  }
+}
+
+/* ---- Article body ---- */
+.article { max-width: var(--measure); min-width: 0; }
+.article h2 {
+  font-family: var(--mono);
+  font-size: 1.02rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent-deep);
+  margin: 3rem 0 0.9rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
+}
+.article p { margin: 0 0 1.3rem; }
+.article strong { color: var(--ink); font-weight: 600; }
+.article em { color: var(--ink-soft); }
+.article hr { border: 0; border-top: 1px solid var(--line); margin: 2.75rem 0; }
+
+/* Footnote references in prose: unobtrusive superscript links. */
+sup.footnote-ref a {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--accent-deep);
+  text-decoration: none;
+  padding: 0 0.05em;
+  border-radius: 2px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+sup.footnote-ref a:hover {
+  color: var(--paper);
+  background: var(--accent-deep);
+}
+
+/* ---- Side-rail endnote section (pure CSS; the page's only JS is the theme toggle) ---- */
+section.footnotes {
+  background: var(--paper-deep);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 3px;
+  padding: 1.2rem 1.25rem 1.4rem;
+  box-shadow: var(--shadow);
+  /* Hide the scrollbar while keeping the rail scrollable (WebKit/Blink are handled below). */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+section.footnotes::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+@media (min-width: 960px) {
+  /* The rail sticks to the viewport and scrolls internally with the reader. */
+  section.footnotes {
+    position: sticky;
+    top: 1.5rem;
+    max-height: calc(100vh - 3rem);
+    overflow-y: auto;
+  }
+}
+section.footnotes hr { display: none; }
+section.footnotes ol {
+  margin: 0;
+  padding-left: 1.4rem;
+  list-style: decimal;
+}
+section.footnotes ol li.footnote-item {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  padding: 0.55rem 0;
+  border-bottom: 1px dotted var(--line);
+}
+section.footnotes ol li.footnote-item:last-child { border-bottom: none; }
+section.footnotes ol li.footnote-item p { margin: 0; }
+section.footnotes ol li.footnote-item a.footnote-backref {
+  font-family: var(--mono);
+  font-size: 0.92rem;
+  color: var(--accent-deep);
+  text-decoration: none;
+  margin-left: 0.35rem;
+  transition: color 0.15s ease;
+}
+section.footnotes ol li.footnote-item a.footnote-backref:hover { color: var(--ink); }
+
+/* ---- Narrow: rail collapses to normal bottom flow ---- */
+@media (max-width: 959px) {
+  /* The rail is static flow here (not collapsible), so hide the toggle. */
+  .endnotes-toggle { display: none; }
+  .layout { max-width: var(--measure); grid-template-columns: minmax(0, 1fr); }
+  section.footnotes {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    margin-top: 1rem;
+  }
+}
+
+/* ---- Print: readable single column, forced light regardless of theme ---- */
+@media print {
+  body {
+    background: #fff;
+    color: #000;
+    font-size: 11pt;
+    padding: 0;
+  }
+  nav.acts { display: none; }
+  .article-header h1 { font-size: 20pt; }
+  .layout { display: block; }
+  .article { max-width: none; }
+  section.footnotes {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    background: #fff;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0.5rem 0 0;
+  }
+  section.footnotes ol li.footnote-item { color: #000; }
+  a { color: #000; text-decoration: none; }
+}
+
+</style>
+</head>
+<body>
+<header class="article-header">
+<h1 id="attention-engines">Attention Engines</h1>
+<p><em>GQA, MLA, and the quiet physics deciding who can afford intelligence</em></p>
+</header>
+<nav class="acts" aria-label="Sections">
+  <a href="#the-wall">The Wall</a>
+  <span class="sep" aria-hidden="true">·</span>
+  <a href="#the-war">The War</a>
+  <span class="sep" aria-hidden="true">·</span>
+  <a href="#the-inheritance">The Inheritance</a>
+  <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle dark or light theme" aria-pressed="false">Light</button>
+  <button type="button" class="endnotes-toggle" id="endnotes-toggle" aria-pressed="false" aria-controls="endnotes" aria-label="Toggle endnotes position between sidebar and below text">Endnotes below</button>
+</nav>
+<div class="layout">
+<main class="article">
+
+<p>On January 27, 2025, Nvidia lost roughly six hundred billion
+dollars of market value in a single trading day — the
+largest one-day wipeout in U.S. stock-market history.<sup class="footnote-ref"><a href="#fn1" id="fnref1">[1]</a></sup> The
+trigger was not a war or a tariff. It was a language model
+released days earlier by a little-known Chinese startup,
+priced at roughly one twenty-seventh of its nearest American
+rival's cost (per token generated).<sup class="footnote-ref"><a href="#fn2" id="fnref2">[2]</a></sup>
+Journalists reached, within hours, for the grandest possible
+vocabulary. Venture capitalist Marc Andreessen called it
+&quot;AI's Sputnik moment&quot; — a nod to the 1957 Soviet satellite
+that jolted America into the space race. Washington called
+it a wake-up call. Stock prices of the American chip makers
+dropped simultaneously, as if the ground beneath them had
+shifted.</p>
+<p>Almost none of the coverage mentioned the actual technical
+mechanism. You wouldn't find it in the model's benchmark scores, which were
+impressive but not miraculous. You wouldn't find it in the training
+budget, whose famous five-million-dollar figure turned out,
+on inspection, to cover only the final run of pre-training.<sup class="footnote-ref"><a href="#fn3" id="fnref3">[3]</a></sup> What
+the coverage missed entirely was a footnote about matrix
+multiplication: a way of arranging an LLM's attention
+machinery so compactly that it only cost pennies. And
+behind that idea stood an older, quieter idea, from which it
+had grown twelve months earlier.</p>
+<p>This is a story about those two ideas. They are named
+Grouped Query Attention and Multi-head Latent Attention —
+GQA and MLA. Between them, they define the terms of the
+contest between the world's two AI superpowers. Almost
+nobody outside a narrow slice of software engineering has
+ever heard either name.</p>
+<h2 id="the-wall">THE WALL</h2>
+<p>To understand why a tiny mathematical rearrangement could
+unseat six hundred billion dollars of investor confidence,
+you first have to appreciate the wall both inventions were
+built to breach. So let's set aside the geopolitics for a
+moment and consider the physics.</p>
+<p>An autoregressive language model does not think in
+sentences. It generates one token at a time, and at every
+step it must drag its entire working memory — every key and
+every value it has computed for every token it has already
+seen — back out of main memory just to decide what comes
+next. This is not a compute capacity problem in the usual
+sense. A modern accelerator like an NVIDIA H100 can do
+roughly three hundred floating-point operations for every
+byte it reads before its own ability to execute becomes the
+limit. In practice, during generation, typical workloads
+operate between three and fifteen operations before they're
+forced to pause. The
+chip spends almost all of its time idle, waiting for data to
+arrive from high-bandwidth memory. It does very little
+actual math.<sup class="footnote-ref"><a href="#fn4" id="fnref4">[4]</a></sup></p>
+<p>That working memory grows linearly with how much context a
+model sees, while the model itself scales with the square of
+its own width — so beyond a certain point, the ledger
+outweighs the books. Open a 128,000-token window on a large
+open-weight model and a single user's working memory
+swallows roughly half of an NVIDIA H100's eighty gigabytes
+of VRAM.<sup class="footnote-ref"><a href="#fn5" id="fnref5">[5]</a></sup> Push toward a million
+tokens and the cache <em>alone</em> outweighs the model's own
+weights.<sup class="footnote-ref"><a href="#fn6" id="fnref6">[6]</a></sup> Every character read from that cache is paid for
+at the speed of electrons moving across silicon, and that
+bill is where the economics of the entire industry reside.</p>
+<p>It was against this wall that the two architectures were
+raised, and here the story splits in a way that tells you
+something about each side that built it.</p>
+<p>Start with the Americans, with whom invention has always been
+the pride of the individual. The attention mechanism that
+underpins modern LLMs belongs to Vaswani and colleagues'
+2017 paper,
+<em>Attention Is All You Need</em>, which gave every attention head
+its own private set of keys and values.<sup class="footnote-ref"><a href="#fn7" id="fnref7">[7]</a></sup> Two years later a
+Google researcher named Noam Shazeer published a
+characteristically radical provocation titled <em>Fast
+Transformer Decoding: One Write Head Is All You Need</em>. His
+claim was stark: give every query head access to a single
+shared key and value head, and you collapse the cache — but
+you pay for it in degraded quality and training
+instability: the penalty is steeper the more context you
+use.<sup class="footnote-ref"><a href="#fn8" id="fnref8">[8]</a></sup> Shazeer's answer was too aggressive for general use.
+Yet he had shown the direction of travel: the path to
+efficiency would involve grouping.</p>
+<p>In May 2023, another group at Google Research — Ainslie,
+Lee-Thorp, de Jong, and colleagues — published the mediating
+proposal: <em>GQA: Training Generalized Multi-Query Transformer
+Models from Multi-Head Checkpoints.</em><sup class="footnote-ref"><a href="#fn9" id="fnref9">[9]</a></sup> Where MHA gave each
+head its own memory and MQA forced everyone to share one,
+GQA sat deliberately between them: partition the query heads
+into groups, and let each group share a single key and value
+head. Group all the heads together and you reproduce MQA;
+give each head its own group and you recover MHA. Choose
+eight groups and you shrink the cache by a factor of roughly
+eight while keeping near-full quality.<sup class="footnote-ref"><a href="#fn10" id="fnref10">[10]</a></sup> Crucially, the
+conversion was cheap: take an existing multi-head model,
+average each group's keys and values together, retrain
+lightly, done. You did not need to rebuild the machine.</p>
+<p>The technical genius of GQA was that it could be described
+in one sentence. It is not a feat of mathematical audacity.
+It is a feat of <em>prudence</em> — a compromise engineered so
+cleanly that nearly anyone could adopt it without rebuilding
+their stack. It had a speed close to MQA, a quality close to
+MHA, and a migration path that engineers and researchers in
+the industry could complete quickly. It was an improvement
+that had the right shape to be distributed widely.</p>
+<p>Now cut to China, where the engineering conditions forced a
+different temper. Beginning in October 2022, the United
+States moved to deny China's labs access to its most
+advanced accelerators, tightening further in late 2023 to
+close loopholes on the diminished export variants.<sup class="footnote-ref"><a href="#fn11" id="fnref11">[11]</a></sup>
+DeepSeek had stockpiled thousands of Nvidia chips before the
+gates closed, but it was still operating under a hard
+ceiling its American counterparts never faced.<sup class="footnote-ref"><a href="#fn12" id="fnref12">[12]</a></sup> Its
+founder, Liang Wenfeng, was up front about the truth: with
+equal methods, his lab would need roughly twice the compute
+to reach the same result. These engineers were motivated by
+necessity: their invention could not be a compromise. Their
+design had to buy back more capability per electron than any
+American design.</p>
+<p>So in May 2024 — almost exactly one year after the GQA
+paper — DeepSeek introduced its answer in the DeepSeek-V2
+report.<sup class="footnote-ref"><a href="#fn13" id="fnref13">[13]</a></sup> Where GQA economized by sharing, Multi-head
+Latent Attention economized by <em>compressing</em>. Instead of
+caching a full key and value vector for every head, MLA
+shoves all of them into a single low-dimensional &quot;latent&quot;
+representation and stores only that — a compact vault, a few
+hundred numbers per token where standard attention kept tens
+of thousands.<sup class="footnote-ref"><a href="#fn14" id="fnref14">[14]</a></sup> When attention needs the full keys and
+values, it re-expands them on demand. And the
+elegance: because compression and expansion are linear
+operations, the expansion matrices can be combined into the
+query and output matrices <em>in advance</em>. At decode time the model simply reads the tiny latent — it
+never materializes the uncompressed keys and values at
+all.<sup class="footnote-ref"><a href="#fn15" id="fnref15">[15]</a></sup></p>
+<p>Two details make this approach genuinely difficult. First,
+the compression had to preserve enough fidelity that
+DeepSeek could claim that their approach attained the strength of multi-head
+attention while holding a cache as small as an aggressively
+grouped GQA: performance above the baseline, footprint at
+the level its rival could only reach by grouping
+aggressively.<sup class="footnote-ref"><a href="#fn16" id="fnref16">[16]</a></sup>
+Second, there was the matter of position. Rotary position
+embeddings, the standard way of encoding order, refuse to
+play nicely with low-rank compression: applied naively, they
+would force the model to recompute every cached key at every
+decode step, destroying the very savings the method existed
+to capture. DeepSeek solved this with a decoupled scheme
+that carries positional signal on a separate thin channel,
+leaving the compressed content path untouched — a
+correctness fix that earns MLA its depth more than any
+headline number.<sup class="footnote-ref"><a href="#fn17" id="fnref17">[17]</a></sup></p>
+<p>The American innovation arrived through a chain of named individuals
+stacking small, published bets — Vaswani, Shazeer, Ainslie —
+each contribution attributable to a person. The Chinese
+innovation arrived as the product of a 157-author
+collective, attached not to a celebrated architect but to an
+institution.<sup class="footnote-ref"><a href="#fn18" id="fnref18">[18]</a></sup></p>
+<p>And so we come to a fork in the road: both labs hit an
+identical memory wall, imposed by identical physics. Both
+decided the way through was to stop paying the tax in full.
+But they attacked in opposite registers: the Americans
+economized by distribution — hand the tool to the widest
+number of people and let ubiquity compound. The Chinese
+economized by mathematics — fold the whole machine into a
+suitcase and let thrift compound.</p>
+<h2 id="the-war">THE WAR</h2>
+<p>For roughly twelve months after its publication, GQA diffused
+among deep neural network designers: not because the creators
+advocated for its widespread adoption — they didn't have to.
+The change itself was nearly painless to accept.</p>
+<p>Meta adopted Grouped Query Attention for the large variants
+of its Llama 2 model in July 2023, then across every size of
+its Llama 3 model in April 2024.<sup class="footnote-ref"><a href="#fn19" id="fnref19">[19]</a></sup> Mistral built its
+small, beloved 7B model around it the same fall. Google
+shipped it in its own Gemma line of models. And each adopter
+cited the same practical mercy: because GQA could be derived
+from an existing multi-head model by averaging keys and
+values within groups and retraining briefly, labs were not
+asked to throw away their checkpoints or rewrite their
+training pipelines. They were asked to turn a dial and wait
+a few days.<sup class="footnote-ref"><a href="#fn20" id="fnref20">[20]</a></sup> An idea that requires no sacrifice and no
+rebuild gets adopted not because it is beloved but because
+it stops being worth avoiding.</p>
+<p>The consequence followed over the next year. Open-weight
+models built on GQA became cheap enough to serve broadly —
+the cache small enough to fit far more concurrent users on
+the same silicon — and the serving stack rallied around
+them, from the vLLM serving engine's paged memory management
+to custom kernels tuned for the eight-group
+configuration.<sup class="footnote-ref"><a href="#fn21" id="fnref21">[21]</a></sup> The scale is easy to measure today: in a
+catalogue of eighty-three notable open-weight models,
+roughly two-thirds run on GQA-family attention, against
+fewer than a quarter that use MLA.<sup class="footnote-ref"><a href="#fn22" id="fnref22">[22]</a></sup> Cheap serving turned into broad
+deployment, which turned into something miraculous: an open
+model standing credibly beside the closed frontier. When
+Meta released Llama 3.1's 405B parameter flagship model in
+July 2024, they billed it as the first frontier-class model
+<em>anyone</em> could download, deployable on a single server node,
+at far lower serving cost than renting a comparable closed
+API.<sup class="footnote-ref"><a href="#fn23" id="fnref23">[23]</a></sup></p>
+<p>The Americans were set on turning GQA into a product, and
+their logic was distribution: reduce the friction to near
+zero, let ubiquity compound. American design could win - not
+by being the sharpest instrument ever forged, but by being
+the one too convenient to refuse. By this measure, GQA is one of
+the most successful engineering decisions in the history of
+the field. It is also, frankly, undramatic.
+Compromises that get adopted everywhere do not make
+headlines; they become infrastructure. And infrastructure is,
+ideally, precisely that which no one notices.</p>
+<p>Meanwhile, on the other side of the Pacific Ocean, Chinese
+design was following a completely different playbook.</p>
+<p>Where GQA economized by sharing, Multi-head Latent Attention
+had economized by compressing, and compression has
+consequences that grouping does not. Because MLA's cache
+is a handful of low-dimensional latents rather than full
+key-value arrays, it is small enough not merely to fit in
+scarce high-bandwidth memory - but to live comfortably on
+slow, cheap storage. In August 2024, DeepSeek exploited
+exactly that property, shipping automatic disk-based context
+caching that cut the price of cache-hit tokens by an order
+of magnitude — a move it credited, in plain terms, to the
+compactness its architecture bought.<sup class="footnote-ref"><a href="#fn24" id="fnref24">[24]</a></sup> This is the benefit
+of a genuinely better mathematical structure: it keeps
+paying out dividends in places the inventor did not expect.</p>
+<p>DeepSeek-V2's API opened at roughly fourteen cents per
+million input tokens — essentially equal to OpenAI's
+GPT-4o-mini while being a far larger model.<sup class="footnote-ref"><a href="#fn25" id="fnref25">[25]</a></sup> Through 2024
+the pattern held: MLA-derived efficiency repeatedly let
+DeepSeek price meaningfully beneath what Western labs charged
+for comparable capability. Then, on January 20, 2025, the
+dam burst. DeepSeek released R1, an open reasoning model
+priced at roughly one twenty-seventh of OpenAI's o1 on both
+input and output tokens — and seven days later came the
+six-hundred-billion-dollar shock.<sup class="footnote-ref"><a href="#fn26" id="fnref26">[26]</a></sup></p>
+<p>The crash was real; the lesson people drew from it was not
+entirely representative of reality. DeepSeek's cost advantage did not come from
+attention math alone. MLA was itself a critical innovation,
+but it sat inside a machine assembled from several other
+innovations pulling in the same direction —
+mixture-of-experts sparsity, reduced-precision training,
+pipeline scheduling tricks, and multi-token prediction among
+them.<sup class="footnote-ref"><a href="#fn27" id="fnref27">[27]</a></sup> To credit MLA with the whole gap would be to
+mistake a piston for an engine. Also, despite Andreessen's
+cautionary Sputnik framing, the deeper scare was not really
+about a Chinese breakthrough nobody expected. Sober
+assessments pointed out that R1 was less a mysterious leap
+than a superb, efficient implementation of methods largely
+pioneered elsewhere and published openly.<sup class="footnote-ref"><a href="#fn28" id="fnref28">[28]</a></sup> What R1
+demonstrated was not that China had surpassed America in
+invention but that it had found ways to spend dramatically
+less money for comparable results — and markets, correctly,
+understand that margin compounds.</p>
+<p>It is worth pausing on what MLA achieved in the end. In work
+presented at NeurIPS in 2025, researchers proved that at
+equal working-memory budget, MLA is <em>strictly more
+expressive</em> than GQA: every GQA layer can be rewritten as an
+MLA layer, but not the reverse.<sup class="footnote-ref"><a href="#fn29" id="fnref29">[29]</a></sup> This is the rare
+claim in deep learning that resembles a theorem rather than
+a vibe. Given the same footprint, the vault can represent
+anything the committee can, plus things it cannot. On the
+question of which architecture is the greater engineering,
+the mathematics leans, if anything, toward MLA — cleverer
+about fidelity, harder to build, deriving its strength from
+a structural insight rather than a negotiated compromise.</p>
+<p>Why didn't the industry unanimously convert to MLA? MLA pays
+for its expressiveness with a deployment curse. Because it
+funnels everything through a single shared latent head, that
+latent resists being split across many accelerators the way
+GQA's discrete groups slice apart so easily. Under tensor
+parallelism, each device must handle the full compressed
+cache, and past a certain number of machines the shrunken
+total cache is overwhelmed by its own indivisibility —
+implementations report MLA decoding <em>slower</em> than GQA on
+enough hardware despite its smaller size.<sup class="footnote-ref"><a href="#fn30" id="fnref30">[30]</a></sup> Force
+and fragility arrived in the same package. The greater
+machine required bespoke kernels and careful parallelism;
+the merely-good machine dropped into an existing ecosystem
+without complaint. And once an ecosystem has optimized tens
+of thousands of hours of tooling around a configuration,
+switching costs ossify into habit.<sup class="footnote-ref"><a href="#fn31" id="fnref31">[31]</a></sup></p>
+<p>At this point, many other labs from around the world got
+involved. Alibaba's Qwen, one of the largest and most widely
+used families of Chinese language models, runs on plain GQA
+across the majority of its newer sizes.<sup class="footnote-ref"><a href="#fn32" id="fnref32">[32]</a></sup> A leading Indian
+lab, Sarvam, deliberately builds GQA and MLA variants side
+by side for the same deployments, choosing between them as
+engineering dictates rather than ideology.<sup class="footnote-ref"><a href="#fn33" id="fnref33">[33]</a></sup> Moonshot's
+Kimi K2 model adopted MLA eagerly; MiniMax hedged, returning
+to GQA in its M2 model. Then, in a clinching turn of events,
+DeepSeek itself, the architect of MLA, abandoned it in its
+next-generation V4 models, pivoting to sparse-attention
+schemes with token-wise compression instead.<sup class="footnote-ref"><a href="#fn34" id="fnref34">[34]</a></sup> The proud
+innovation got shelved by its own creator before it could be
+criticized by its rivals.</p>
+<p>So — who won? In this case, it's not easy to say. The
+simpler hammer conquered the globe: GQA is the floor under
+the world's open-weight economy. The greater hammer won the
+battle of footprint — MLA had the smaller cache, the cheaper
+storage, the fuller expressiveness — and that footprint is
+what let the whole machine, all parts working together, win
+the price war that rattled global markets. Even the adoption
+gap is not a clean one: GQA leads in breadth — the majority of
+open-weight models and the bulk of model downloads — while
+MLA's DeepSeek family dominates the largest frontier models
+and a disproportionate share of live inference tokens.<sup class="footnote-ref"><a href="#fn35" id="fnref35">[35]</a></sup>
+Each was rational given the constraints that produced it;
+neither holds the crown forever; and the arithmetic of who can
+afford intelligence is still shifting every quarter.</p>
+<p>This brings us to the final part of this story, where we
+abandon the pretense that these two inventions were ever
+truly enemies.</p>
+<h2 id="the-inheritance">THE INHERITANCE</h2>
+<p>It is time to retire the framing this essay has been leaning
+on — it was always slightly false. Look closely at DeepSeek's
+own vocabulary in the paper that introduced MLA: it surveys
+the field that came before it — MHA, MQA, GQA — and dismisses
+them with a single phrase. These methods, it says,
+<em>compromise performance in their attempt to reduce the KV
+cache.</em> Then it offers MLA as something different: the best
+of both worlds.<sup class="footnote-ref"><a href="#fn36" id="fnref36">[36]</a></sup></p>
+<p>Think about what that claim really confesses. To promise
+&quot;both worlds&quot; is to concede that the prior methods each held
+half the prize and sacrificed the other half. In particular,
+it defines MLA against the compromise GQA made. GQA had
+shrunk the cache by asking some heads to share keys and
+values, trading away a little fidelity for a great deal of
+room. MLA looked at that trade and refused to accept it. Its
+whole point was to reach a footprint comparable to an
+<em>aggressively</em> grouped GQA — mathematically equivalent, by
+DeepSeek's own accounting, to GQA sharing a single set of
+keys and values across <em>dozens</em> of query heads — while
+recovering, even surpassing, multi-head quality.<sup class="footnote-ref"><a href="#fn37" id="fnref37">[37]</a></sup> The
+vault did not out-compete the committee. It was written in
+direct reply to the committee's central concession, turning
+that concession into the blueprint for a better machine.</p>
+<p>Read this way, MLA is not GQA's rival but its heir — the
+younger idea carrying forward the older one's unfinished
+argument. Every &quot;both worlds&quot; solution is born from the
+dissatisfaction of a predecessor who settled for one world.
+GQA taught the field where the wall was and how cheaply a
+reasonable compromise could breach it; MLA then asked
+whether the compromise itself could be dissolved entirely.
+From this perspective, the market crash, the price war, the
+panic over Chinese efficiency — none of it was an attack
+from outside. It was the logical next chapter of an
+American-born idea being refined by someone else into a
+sharper instrument than its inventor had conceptualized.</p>
+<p>Which raises the deeper question: why did the same physics drive two
+sides to such different engineering? The answer is
+neither temperament nor accident, but instead the material
+conditions under which each side labored.</p>
+<p>America owned abundant silicon. Its labs could buy compute
+faster than they could exhaust it, so the rational strategy
+was distribution: build models cheap enough to serve at
+scale and hand them to the widest possible audience, letting
+adoption compound the advantage. Elegance, on that calculus,
+means removing friction, not maximizing cleverness. China,
+by contrast, faced an enforced ceiling: denied the newest
+accelerators by export controls, operating on stockpiled and
+diminished hardware, forced by necessity to make less do far
+more. Under those constraints, the rational strategy was
+thrift: extract the maximum intelligence per electron, by
+whatever mathematical muscle is required. Elegance there
+means audacity, because mediocrity costs too much.<sup class="footnote-ref"><a href="#fn38" id="fnref38">[38]</a></sup> Both
+choices were correct. Neither side built the hammer it
+preferred; each built the hammer it could afford.</p>
+<p>There is a temptation here to let the drama end with the
+heroes locked in their respective triumphs — the compromise
+that conquered the globe, the masterpiece that shook the
+markets. But the engines do not stop for the convenience of
+narrative, and the uncomfortable truth is that today's
+cutting-edge attention architecture is already moving past
+both of them. DeepSeek
+abandoned MLA in its own V4 generation for sparse-attention
+schemes and token-wise compression.<sup class="footnote-ref"><a href="#fn39" id="fnref39">[39]</a></sup> Frontier hybrid
+models are layering gated linear attention and sliding
+windows on top of or beside classic attention rather than
+choosing between GQA and MLA at all.<sup class="footnote-ref"><a href="#fn40" id="fnref40">[40]</a></sup> Some labs,
+humbled by deployment headaches, have retreated toward
+dense MHA attention for reliability.<sup class="footnote-ref"><a href="#fn41" id="fnref41">[41]</a></sup> The frontier does not
+settle scores; it advances and forgets.</p>
+<p>Nor can the ideas stay proprietary even when their inventors
+might prefer otherwise. Published improvements circulate
+faster than patents can restrain them — practitioners expect
+any DeepSeek advance to be copied by Western labs within
+months, and often weeks.<sup class="footnote-ref"><a href="#fn42" id="fnref42">[42]</a></sup> Architecture is a poor defense against competition precisely
+because it is also a public blueprint. The moment
+an efficiency trick proves itself, it becomes everyone's
+starting assumption, and yesterday's secret weapon becomes
+today's inherited baseline.</p>
+<p>There is a comfortable American assumption hiding inside
+this story: that owning the most compute means owning the
+future. DeepSeek spent a fraction of what its rivals burned
+and generated a larger flame per dollar. Constraint, it
+turns out, is a ruthless teacher; abundance teaches patience
+instead. As the gap narrows, it is worth asking which habit
+will age better — the reflex to buy more hardware, or the
+reflex to make less do more. The next architecture is being
+designed right now, in both hemispheres, against a
+constraint that only tightens with each generation. Do not
+bet yet on which side is building the key that unlocks it.</p>
+
+
+
+
+</main>
+<section class="footnotes" id="endnotes">
+<ol class="footnotes-list">
+<li id="fn1" class="footnote-item"><p>Reuters &amp; CNBC reporting on the Jan 27, 2025 Nvidia rout — ~$590–600B one-day loss, the largest in U.S. history. <a href="#fnref1" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn2" class="footnote-item"><p>DeepSeek-R1 at ~$0.55/M input and ~$2.19/M output vs OpenAI o1 at ~$15/~$60 — roughly 27× cheaper. <a href="#fnref2" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn3" class="footnote-item"><p>SemiAnalysis on the &quot;$6M&quot; figure covering only final pre-training (bill of materials, not full development). <a href="#fnref3" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn4" class="footnote-item"><p>Arithmetic-intensity argument for memory-bound decoding (H100 ridge point ~295 FLOP/byte at FP16; decode measured at 3–15). <a href="#fnref4" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn5" class="footnote-item"><p>Llama-class 70B @128K context ≈ 40+ GB KV cache, ~half of an H100's 80 GB. <a href="#fnref5" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn6" class="footnote-item"><p>Long-context cache far exceeding weight size (~328 GB cache vs ~140 GB weights at 1M context for a 70B-class GQA model at fp16). <a href="#fnref6" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn7" class="footnote-item"><p>Vaswani et al., <em>Attention Is All You Need</em>, 2017. <a href="#fnref7" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn8" class="footnote-item"><p>Shazeer, <em>Fast Transformer Decoding: One Write Head Is All You Need</em>, 2019. <a href="#fnref8" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn9" class="footnote-item"><p>Ainslie et al., <em>GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints</em>, arXiv:2305.13245 / EMNLP 2023. <a href="#fnref9" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn10" class="footnote-item"><p>Eight-group configuration → ~8× KV reduction at near-MHA quality (Llama 2 70B uses 64Q/8KV heads). <a href="#fnref10" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn11" class="footnote-item"><p>US export-control timeline: Oct 2022 A100/H100 ban; Oct 17, 2023 closure of A800/H800 loophole. <a href="#fnref11" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn12" class="footnote-item"><p>IGCC interview noting DeepSeek's pre-control chip stockpile (10,000+ Nvidia chips). <a href="#fnref12" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn13" class="footnote-item"><p>DeepSeek-V2 report, arXiv:2405.04434, May 7, 2024. <a href="#fnref13" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn14" class="footnote-item"><p>MLA's joint low-rank KV compression into a shared latent (d_c=512, plus decoupled RoPE dim 64); standard 128-head config holds ~33K K/V elements/token/layer (2·128·128) vs MLA's 576. <a href="#fnref14" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn15" class="footnote-item"><p>The &quot;absorb&quot; trick: W_UK absorbed into W_Q, W_UV into W_O; no need to materialize K/V at decode. <a href="#fnref15" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn16" class="footnote-item"><p>DeepSeek-V2 abstract: reduces KV cache by 93.3% (vs prior dense MHA 67B) while claiming stronger-than-MHA performance. <a href="#fnref16" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn17" class="footnote-item"><p>Decoupled RoPE (DeepSeek-V2 §2.1.3) — the correctness fix enabling absorption. <a href="#fnref17" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn18" class="footnote-item"><p>157 authors on the DeepSeek-V2 paper; Liang Wenfeng's &quot;twice the compute&quot; remark. <a href="#fnref18" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn19" class="footnote-item"><p>Meta adoption of GQA: Llama 2 (34B/70B) Jul 2023; Llama 3 (all sizes) Apr 2024. <a href="#fnref19" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn20" class="footnote-item"><p>Uptraining-from-MHA path (mean-pooled heads, brief retrain) — a major reason for rapid GQA adoption. <a href="#fnref20" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn21" class="footnote-item"><p>GQA serving ecosystem maturity (vLLM PagedAttention, standard 8-group kernel tuning). <a href="#fnref21" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn22" class="footnote-item"><p>Raschka, <em>LLM Architecture Gallery</em> (attention-mechanism distribution, 2026): 54/83 (~65%) notable open-weight models use GQA-family attention vs 19/83 (~23%) MLA; ~4% plain MHA. Curated census of notable models, not all uploaded models. <a href="#fnref22" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn23" class="footnote-item"><p>Llama 3.1 405B launch, Jul 23, 2024; runnable on a single server node at far lower serving cost than renting a comparable closed API; day-one partner ecosystem. <a href="#fnref23" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn24" class="footnote-item"><p>DeepSeek disk-based context caching (Aug 2, 2024), credited to MLA's compact cache. <a href="#fnref24" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn25" class="footnote-item"><p>DeepSeek-V2 pricing ≈ $0.14/M input vs GPT-4o-mini's $0.15. <a href="#fnref25" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn26" class="footnote-item"><p>R1 release Jan 20, 2025; ~27× cheaper than o1 ($0.55/$2.19 vs $15/$60); market shock Jan 27, 2025. <a href="#fnref26" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn27" class="footnote-item"><p>Non-attention levers: MoE, FP8, DualPipe, multi-token prediction (SemiAnalysis). <a href="#fnref27" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn28" class="footnote-item"><p>Skeptical counter-readings (CSIS; SF Standard; The Hill) noting R1 = efficient implementation of largely US-origin methods. <a href="#fnref28" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn29" class="footnote-item"><p>TransMLA (NeurIPS 2025): at equal KV budget, MLA strictly more expressive than GQA. <a href="#fnref29" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn30" class="footnote-item"><p>Tensor-parallelism limitation: single latent head resists sharding; MLA slower than GQA on enough devices (MLRA; TensorRT-LLM #15162; vLLM issues). <a href="#fnref30" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn31" class="footnote-item"><p>Ecosystem/kernel lock-in incentivizing GQA retention (TransMLA observation). <a href="#fnref31" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn32" class="footnote-item"><p>Qwen (Alibaba) uses GQA across all sizes. <a href="#fnref32" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn33" class="footnote-item"><p>Sarvam (India) builds both GQA and MLA variants. <a href="#fnref33" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn34" class="footnote-item"><p>DeepSeek-V4 moved off MLA to sparse attention + token-wise KV compression. <a href="#fnref34" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn35" class="footnote-item"><p>Lambert &amp; Brand, <em>The ATOM Report</em> (arXiv:2604.07190): Qwen + Llama (GQA) ≈ 1.42B cumulative HF downloads vs DeepSeek (MLA) ≈ 130M; yet DeepSeek took up to ~76% of OpenRouter inference tokens (June 2025; ~31% by Jan 2026) and leads the 250B+ parameter download segment. <a href="#fnref35" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn36" class="footnote-item"><p>DeepSeek-V2 abstract positioning: GQA/MQA &quot;compromise performance ... to reduce the KV cache&quot;; MLA as &quot;the best of both worlds.&quot; <a href="#fnref36" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn37" class="footnote-item"><p>MLA's cache ≈ GQA with ~2.25 groups (per DeepSeek-V2 Table 1 / §2.1.4) while claiming stronger-than-MHA quality. <a href="#fnref37" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn38" class="footnote-item"><p>Efficiency-as-strategy discourse: constraint-driven innovation under export controls; Liang Wenfeng's &quot;twice the compute&quot; remark. <a href="#fnref38" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn39" class="footnote-item"><p>DeepSeek-V4 moved off MLA to a hybrid of Compressed Sparse Attention (CSA) and Heavily Compressed Attention (HCA), compressing the KV cache along the sequence dimension with token-wise KV compression. <a href="#fnref39" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn40" class="footnote-item"><p>Hybrid/frontier attention (e.g., Qwen3.5 gated DeltaNet; Kimi Linear gated-MLA + KDA). <a href="#fnref40" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn41" class="footnote-item"><p>Labs retreating to dense attention for reliability (MiniMax-M2.5 case). <a href="#fnref41" class="footnote-backref">↩︎</a></p>
+</li>
+<li id="fn42" class="footnote-item"><p>SemiAnalysis: published DeepSeek improvements expected to be copied by Western labs almost immediately. <a href="#fnref42" class="footnote-backref">↩︎</a></p>
+</li>
+</ol>
+</section>
+</div>
+<script>
+/* Theme toggle: flips <html data-theme> between dark/light. No persistence. */
+(function () {
+  function onReady() {
+    var btn = document.getElementById("theme-toggle");
+    if (!btn) {
+      return;
+    }
+    function refresh() {
+      var dark = document.documentElement.getAttribute("data-theme") === "dark";
+      btn.textContent = dark ? "Light" : "Dark";
+      btn.setAttribute("aria-pressed", dark ? "true" : "false");
+    }
+    btn.addEventListener("click", function () {
+      var dark = document.documentElement.getAttribute("data-theme") === "dark";
+      document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+      refresh();
+    });
+    refresh();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", onReady);
+  } else {
+    onReady();
+  }
+})();
+
+/* Endnotes toggle: moves the side-rail endnotes between the sidebar and
+   below-the-text (wide layout only). The rail stays visible and in-flow, so
+   numbered refs remain clickable and the browser scrolls to them natively.
+   aria-pressed reflects the current mode and the label shows the next action.
+   No persistence; inert in narrow layout where the rail is static flow. */
+(function () {
+  function onReady() {
+    var toggle = document.getElementById("endnotes-toggle");
+    var layout = document.querySelector(".layout");
+    if (!toggle || !layout) {
+      return;
+    }
+    var wide = window.matchMedia("(min-width: 960px)");
+    function refresh() {
+      var below = layout.classList.contains("endnotes-below");
+      toggle.setAttribute("aria-pressed", below ? "true" : "false");
+      toggle.textContent = below ? "Endnotes sidebar" : "Endnotes below";
+    }
+    toggle.addEventListener("click", function () {
+      // Belt-and-suspenders: never move in narrow layout, even if the button
+      // were somehow reachable there.
+      if (!wide.matches) {
+        return;
+      }
+      layout.classList.toggle("endnotes-below");
+      refresh();
+    });
+    refresh();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", onReady);
+  } else {
+    onReady();
+  }
+})();
+
+</script>
+</body>
+</html>
